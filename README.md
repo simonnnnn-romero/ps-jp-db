@@ -12,6 +12,8 @@ cd site && python -m http.server 8417   # http://127.0.0.1:8417
 
 Features: pages of 10, 20 or 30 games, or "All" with scrolling (use the ← → keys to change page); a YouTube search link on every game, plus a second one using the Japanese title in the details panel; a tab for each platform with counts, search by title, alternate title, serial, publisher or developer (press `/`), sorting, a year filter, "with cover only" and "include demos" toggles, and a details panel per game with every edition, its serials and disc count. The filters are kept in the URL, so you can bookmark a view.
 
+**My list:** press the bookmark under a game (or "Add to my list" in its details panel) to save games you want to try. The **My list** tab shows them; mark a game as tried from its details panel, and tried games move to the end. The list is saved in your browser (localStorage), so it stays across visits but not across browsers or devices. Use **Export** and **Import** on the My list tab to move it.
+
 ## Rebuild the data
 
 ```sh

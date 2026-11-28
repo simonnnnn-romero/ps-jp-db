@@ -18,10 +18,42 @@
     return g;
   });
 
+  // ---------- my list (games to try), kept in this browser's localStorage
+  // A game's key is its platform + first original serial (title when there is none), so it survives data rebuilds.
+  const LIST_KEY = "psjp-list-v1";
+  for (const g of games) {
+    const s = (g.ed || []).find(e => !e.re && e.s);
+    g.k = `${g.p}:${s ? s.s.split(",")[0] : g.t}${g.demo ? ":demo" : ""}`;
+  }
+  const byKey = new Map(games.map(g => [g.k, g]));
+  // items: { key: { t: title, p: platform, a: added (ms), done?: tried (ms) } }
+  function normList(items, into = new Map()) {
+    for (const [k, v] of Object.entries(items || {})) {
+      if (!v || typeof v !== "object") continue;
+      let key = k;
+      if (!byKey.has(k)) {  // key changed after a rebuild: find the game by platform + title
+        const g = games.find(g => g.p === v.p && g.t === v.t);
+        if (g) key = g.k;
+      }
+      const old = into.get(key);
+      into.set(key, old ? { ...v, ...old, a: Math.min(old.a || Infinity, v.a || Infinity) } : { ...v });
+    }
+    return into;
+  }
+  function loadList() {
+    try { return normList(JSON.parse(localStorage.getItem(LIST_KEY))); } catch { return new Map(); }
+  }
+  function saveList() {
+    try { localStorage.setItem(LIST_KEY, JSON.stringify(Object.fromEntries(saved))); } catch { /* storage off */ }
+  }
+  let saved = loadList();
+  const onList = g => saved.has(g.k);
+  const BOOKMARK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3h11a1 1 0 0 1 1 1v17l-6.5-4.2L5.5 21V4a1 1 0 0 1 1-1z"/></svg>`;
+
   const $ = id => document.getElementById(id);
   const el = { tabs: $("tabs"), q: $("q"), sort: $("sort"), year: $("year"), covers: $("covers"), demos: $("demos"),
     rr: $("rr"), per: $("per"), grid: $("grid"), count: $("count"), more: $("more"), dlg: $("detail"),
-    body: $("detailBody"), pagers: [$("pagerTop"), $("pagerBottom")] };
+    body: $("detailBody"), pagers: [$("pagerTop"), $("pagerBottom")], listTools: $("listTools") };
 
   const mobile = window.matchMedia("(max-width: 760px)");
   const filtersBtn = $("filtersBtn"), filtersPanel = $("filters"), header = document.querySelector(".top");
@@ -45,7 +77,7 @@
   // ---------- URL hash <-> state
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
-    state.p = PLATFORMS.includes(h.get("p")) ? h.get("p") : "All";
+    state.p = PLATFORMS.includes(h.get("p")) || h.get("p") === "list" ? h.get("p") : "All";
     state.q = h.get("q") || "";
     state.sort = h.get("sort") || "title";
     state.year = h.get("y") || "";
@@ -81,14 +113,17 @@
   }
 
   // ---------- filtering
-  function baseFilter(g) {
-    if (!state.demos && g.demo) return false;
-    if (state.covers && !g.img) return false;
-    if (state.year && g.y !== state.year) return false;
+  function matchQ(g) {
     if (state.q) {
       for (const w of state.q.toLowerCase().split(/\s+/)) if (w && !g.hay.includes(w)) return false;
     }
     return true;
+  }
+  function baseFilter(g) {
+    if (!state.demos && g.demo) return false;
+    if (state.covers && !g.img) return false;
+    if (state.year && g.y !== state.year) return false;
+    return matchQ(g);
   }
   const cmpTitle = (a, b) => a.t.localeCompare(b.t, "en", { sensitivity: "base", numeric: true });
   const SORTS = {
@@ -96,6 +131,7 @@
     old: (a, b) => (a.d || "9999").localeCompare(b.d || "9999") || cmpTitle(a, b),
     new: (a, b) => (b.d || "").localeCompare(a.d || "") || cmpTitle(a, b),
     pub: (a, b) => (a.pub || "￿").localeCompare(b.pub || "￿") || cmpTitle(a, b),
+    added: (a, b) => (saved.get(b.k)?.a || 0) - (saved.get(a.k)?.a || 0) || cmpTitle(a, b),
   };
 
   // filters changed -> recompute list and go back to page 1 (keepPage: initial load from URL)
@@ -104,9 +140,17 @@
     const counts = { All: base.length };
     const onPlat = (g, p) => g.p === p || (state.rr && g.rps.includes(p));
     for (const g of base) for (const p of PLATFORMS) if (onPlat(g, p)) counts[p] = (counts[p] || 0) + 1;
-    for (const b of el.tabs.children) b.querySelector("span").textContent = (counts[b.dataset.p] || 0).toLocaleString();
-    list = state.p === "All" ? base : base.filter(g => onPlat(g, state.p));
-    list.sort(SORTS[state.sort] || cmpTitle);
+    for (const b of el.tabs.children) if (b.dataset.p !== "list") b.querySelector("span").textContent = (counts[b.dataset.p] || 0).toLocaleString();
+    updateListTab();
+    if (state.p === "list") {
+      // my list: only the search applies (a saved demo or coverless game still shows); tried games go last
+      list = games.filter(g => onList(g) && matchQ(g)).sort(SORTS[state.sort] || cmpTitle);
+      list.sort((a, b) => !!saved.get(a.k).done - !!saved.get(b.k).done);
+    } else {
+      list = state.p === "All" ? base : base.filter(g => onPlat(g, state.p));
+      list.sort(SORTS[state.sort] || cmpTitle);
+    }
+    el.listTools.hidden = state.p !== "list";
     if (!keepPage) state.page = 1;
     updateFilterCount();
     render();
@@ -119,14 +163,23 @@
   function render() {
     state.page = Math.min(Math.max(1, state.page), pageCount());
     const n = list.length;
-    let label = `${n.toLocaleString()} ${n === 1 ? "game" : "games"}` +
-      (state.p !== "All" ? ` on ${NAMES[state.p]}` : "") + (state.q ? ` matching “${state.q}”` : "");
+    const where = state.p === "list" ? " on my list" : state.p !== "All" ? ` on ${NAMES[state.p]}` : "";
+    let label = `${n.toLocaleString()} ${n === 1 ? "game" : "games"}${where}` + (state.q ? ` matching “${state.q}”` : "");
+    if (state.p === "list" && n) {
+      const tried = list.filter(g => saved.get(g.k).done).length;
+      if (tried) label += ` · ${tried.toLocaleString()} tried`;
+    }
     if (state.per !== "all" && n) {
       const from = (state.page - 1) * perPage() + 1, to = Math.min(n, state.page * perPage());
       label = `Showing ${from.toLocaleString()}–${to.toLocaleString()} of ${label}`;
     }
     el.count.textContent = label;
-    el.grid.innerHTML = n ? "" : `<div class="empty">No games match.</div>`;
+    const missing = state.p === "list" ? [...saved.keys()].filter(k => !byKey.has(k)).length : 0;
+    if (missing) label += ` · ${missing} saved ${missing === 1 ? "game isn't" : "games aren't"} in the current data`;
+    el.count.textContent = label;
+    el.grid.innerHTML = n ? "" : state.p === "list" && !state.q && !saved.size
+      ? `<div class="empty">Your list is empty.<br>Press the bookmark ${BOOKMARK} under any game to add it to the games you want to try.</div>`
+      : `<div class="empty">No games match.</div>`;
     if (state.per === "all") {
       shown = 0;
       renderMore();
@@ -181,14 +234,18 @@
   function coverHTML(g, big) {
     const badge = `<span class="badge" style="--c:${COLORS[g.p]}">${g.p}</span>` + (g.demo ? `<span class="badge demo">DEMO</span>` : "");
     const rr = !big && g.rr ? `<span class="rr" title="${g.rr} re-release${g.rr > 1 ? "s" : ""}${g.rps.length ? " (also on " + g.rps.join(", ") + ")" : ""}">↻ ${g.rr}${g.rps.length ? " · " + g.rps.join(" · ") : ""}</span>` : "";
-    if (!g.img) return `<div class="cover ph">${big ? "" : badge + rr}<span class="pht">${esc(g.t)}</span></div>`;
-    return `<div class="cover">${big ? "" : badge + rr}<img src="${esc(g.img)}"${g.alt ? ` data-alt="${esc(g.alt)}"` : ""} alt="${esc(g.t)} cover" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>`;
+    const tried = !big && saved.get(g.k)?.done ? `<span class="tried-badge">✓ Tried</span>` : "";
+    const marks = big ? "" : badge + rr + tried;
+    if (!g.img) return `<div class="cover ph">${marks}<span class="pht">${esc(g.t)}</span></div>`;
+    return `<div class="cover">${marks}<img src="${esc(g.img)}"${g.alt ? ` data-alt="${esc(g.alt)}"` : ""} alt="${esc(g.t)} cover" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>`;
   }
   function cardsHTML(items) {
     return items.map(g => {
       const sub = [fmtDate(g.d), g.pub].filter(Boolean).join(" · ");
-      return `<div class="card"><button class="card-open" data-i="${g.i}">${coverHTML(g)}<div class="meta"><div class="t" title="${esc(g.t)}">${esc(g.t)}</div>${g.ja ? `<div class="ja" lang="ja" title="${esc(g.ja)}">${esc(g.ja)}</div>` : ""}<div class="s">${esc(sub) || "&nbsp;"}</div></div></button>` +
-        `<a class="yt" href="${youtube(ytQuery(g))}" target="_blank" rel="noopener" title="Search YouTube for “${esc(ytQuery(g))}”">${YT_ICON}YouTube</a></div>`;
+      const v = saved.get(g.k), tip = v ? "Remove from my list" : "Add to my list (games to try)";
+      return `<div class="card${v?.done ? " tried" : ""}" data-i="${g.i}"><button class="card-open" data-i="${g.i}">${coverHTML(g)}<div class="meta"><div class="t" title="${esc(g.t)}">${esc(g.t)}</div>${g.ja ? `<div class="ja" lang="ja" title="${esc(g.ja)}">${esc(g.ja)}</div>` : ""}<div class="s">${esc(sub) || "&nbsp;"}</div></div></button>` +
+        `<div class="card-acts"><a class="yt" href="${youtube(ytQuery(g))}" target="_blank" rel="noopener" title="Search YouTube for “${esc(ytQuery(g))}”">${YT_ICON}YouTube</a>` +
+        `<button type="button" class="save" data-save="${g.i}" aria-pressed="${!!v}" title="${tip}" aria-label="${tip}">${BOOKMARK}</button></div></div>`;
     }).join("");
   }
   function renderMore() {
@@ -238,6 +295,7 @@
       `<a href="https://www.google.com/search?tbm=isch&q=${g.ja ? encodeURIComponent(g.ja + " " + NAMES[g.p]) : q + "%20Japan"}" target="_blank" rel="noopener">Image search ↗</a>`,
     ].filter(Boolean).join("");
     el.body.innerHTML = `<div class="cover-col">${coverHTML(g, true)}<div class="cover-cap" hidden></div></div><div><h2>${esc(g.t)}</h2>${g.ja ? `<div class="ja-big" lang="ja">${esc(g.ja)}</div>` : ""}
+      <div class="list-acts">${listActsHTML(g)}</div>
       ${g.demo ? `<div style="color:#e5a50a;font-size:12px;font-weight:600">DEMO / NON-RETAIL</div>` : ""}
       <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${edTable}
       <div class="links">${links}</div></div>`;
@@ -245,6 +303,13 @@
     el.dlg.showModal();
   }
   let edView = [], edGame = null;
+  function listActsHTML(g) {
+    const v = saved.get(g.k);
+    if (!v) return `<button type="button" class="list-btn" data-act="save">${BOOKMARK}Add to my list</button>`;
+    return `<button type="button" class="list-btn on" data-act="save" title="Remove from my list">${BOOKMARK}On my list</button>` +
+      `<button type="button" class="list-btn${v.done ? " done" : ""}" data-act="tried" aria-pressed="${!!v.done}">${v.done ? "✓ Tried" : "Mark as tried"}</button>` +
+      `<span class="list-when">Added ${new Date(v.a).toLocaleDateString()}${v.done ? ` · tried ${new Date(v.done).toLocaleDateString()}` : ""}</span>`;
+  }
   function showCover(k) {
     const g = edGame, e = k == null ? null : edView[k];
     const cov = el.body.querySelector(".cover"), cap = el.body.querySelector(".cover-cap");
@@ -263,6 +328,8 @@
     if (mobile.matches) cov.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   el.body.addEventListener("click", e => {
+    const act = e.target.closest("[data-act]");
+    if (act) return act.dataset.act === "save" ? toggleSaved(edGame) : toggleTried(edGame);
     if (e.target.closest(".cap-back")) return showCover(null);
     const r = e.target.closest("tr.pick");
     if (r) showCover(r.classList.contains("on") ? null : +r.dataset.k);
@@ -278,7 +345,64 @@
     e.target.remove();
     if (r) { r.classList.remove("pick"); r.removeAttribute("tabindex"); r.removeAttribute("title"); }
   }, true);
+  // ---------- my list: add / remove / mark tried
+  function toggleSaved(g) {
+    if (saved.has(g.k)) saved.delete(g.k);
+    else saved.set(g.k, { t: g.t, p: g.p, a: Date.now() });
+    listChanged(g);
+  }
+  function toggleTried(g) {
+    const v = saved.get(g.k);
+    if (!v) return;
+    if (v.done) delete v.done; else v.done = Date.now();
+    listChanged(g);
+  }
+  // update in place (a game removed from "My list" stays visible until the view changes, so a mis-tap is easy to undo)
+  function listChanged(g) {
+    saveList();
+    updateListTab();
+    for (const c of el.grid.querySelectorAll(`.card[data-i="${g.i}"]`)) c.outerHTML = cardsHTML([g]);
+    const acts = el.body.querySelector(".list-acts");
+    if (el.dlg.open && edGame === g && acts) acts.innerHTML = listActsHTML(g);
+  }
+  function updateListTab() {
+    const n = games.filter(onList).length;
+    el.tabs.querySelector('[data-p="list"] span').textContent = n.toLocaleString();
+  }
+  window.addEventListener("storage", e => {  // list changed in another tab
+    if (e.key !== LIST_KEY) return;
+    saved = loadList();
+    apply(true);
+  });
+  $("exportList").onclick = () => {
+    const data = { app: "psjp-list", v: 1, exported: new Date().toISOString(), items: Object.fromEntries(saved) };
+    const a = Object.assign(document.createElement("a"), {
+      href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" })),
+      download: `my-playstation-list-${new Date().toISOString().slice(0, 10)}.json`,
+    });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("importList").onclick = () => $("importFile").click();
+  $("importFile").onchange = async e => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      const before = saved.size;
+      normList(data.items || data, saved);
+      saveList();
+      apply(true);
+      alert(`Imported: ${(saved.size - before).toLocaleString()} new game(s) added to your list.`);
+    } catch {
+      alert("That file isn't a list exported from this site.");
+    }
+  };
+
   el.grid.addEventListener("click", e => {
+    const sv = e.target.closest(".save");
+    if (sv) return toggleSaved(games[+sv.dataset.save]);
     const c = e.target.closest(".card-open");
     if (c) openDetail(games[+c.dataset.i]);
   });
@@ -287,7 +411,8 @@
 
   // ---------- controls
   el.tabs.innerHTML = ["All", ...PLATFORMS].map(p =>
-    `<button data-p="${p}" aria-pressed="false" title="${NAMES[p] || "All platforms"}">${p}<span></span></button>`).join("");
+    `<button data-p="${p}" aria-pressed="false" title="${NAMES[p] || "All platforms"}">${p}<span></span></button>`).join("") +
+    `<button data-p="list" class="list-tab" aria-pressed="false" title="Games you want to try (saved in this browser)">${BOOKMARK}My list<span></span></button>`;
   el.tabs.onclick = e => {
     const b = e.target.closest("button");
     if (!b) return;

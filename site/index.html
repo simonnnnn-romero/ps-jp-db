@@ -29,6 +29,7 @@
       <option value="old">Release date ↑ (oldest)</option>
       <option value="new">Release date ↓ (newest)</option>
       <option value="pub">Publisher</option>
+      <option value="added">Recently added to my list</option>
     </select>
     <select id="year" aria-label="Year"><option value="">All years</option></select>
     <select id="per" aria-label="Games per page" title="Games per page">
@@ -45,7 +46,14 @@
 </header>
 
 <main>
-  <div class="listbar"><p class="count" id="count"></p><nav class="pager" id="pagerTop" aria-label="Pages"></nav></div>
+  <div class="listbar"><p class="count" id="count"></p>
+    <div class="list-tools" id="listTools" hidden>
+      <span class="hint">Saved in this browser</span>
+      <button type="button" id="exportList" title="Download your list as a file">Export</button>
+      <button type="button" id="importList" title="Add games from an exported list file">Import</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+    </div>
+    <nav class="pager" id="pagerTop" aria-label="Pages"></nav></div>
   <div class="grid" id="grid"></div>
   <nav class="pager bottom" id="pagerBottom" aria-label="Pages"></nav>
   <div id="more" class="more"></div>
