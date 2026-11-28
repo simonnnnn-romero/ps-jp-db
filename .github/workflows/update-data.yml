@@ -1,0 +1,84 @@
+# Rebuilds site/data/games.js every Monday (or on demand) and commits it if it changed.
+# Needs two repository secrets: Settings -> Secrets and variables -> Actions ->
+#   IGDB_CLIENT_ID and IGDB_CLIENT_SECRET
+# Without them this workflow does nothing, so the published data is never replaced by a poorer build.
+name: Update game data
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"   # Mondays 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+      IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check secrets
+        id: secrets
+        run: |
+          if [ -z "$IGDB_CLIENT_ID" ] || [ -z "$IGDB_CLIENT_SECRET" ]; then
+            echo "IGDB secrets are not set; skipping the rebuild."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ok == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          python-version: "3.13"
+
+      - name: Remember current game count
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          python - <<'EOF' >> "$GITHUB_ENV"
+          import json, re
+          s = open("site/data/games.js", encoding="utf-8").read()
+          print("OLD_COUNT=" + str(json.loads(re.search(r"PSJP_META=(\{.*?\});", s).group(1))["count"]))
+          EOF
+
+      - name: Build data
+        if: steps.secrets.outputs.ok == 'true'
+        run: python -X utf8 scripts/build_data.py
+
+      - name: Sanity check (refuse a build that lost more than 5% of games)
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          python - <<'EOF'
+          import json, os, re, sys
+          s = open("site/data/games.js", encoding="utf-8").read()
+          new = json.loads(re.search(r"PSJP_META=(\{.*?\});", s).group(1))["count"]
+          old = int(os.environ["OLD_COUNT"])
+          print(f"games: {old} -> {new}")
+          if new < old * 0.95:
+              sys.exit("New build has far fewer games than the published one; not committing.")
+          EOF
+
+      - name: Commit if changed
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          # ignore the build-date stamp when deciding whether anything changed
+          if git diff --quiet -I 'PSJP_META' -- site/data/games.js; then
+            echo "No data changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data/games.js
+          git commit -m "Update game data"
+          git push

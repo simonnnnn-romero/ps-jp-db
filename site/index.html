@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f14">
+<title>PlayStation Japan Library</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎮</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>PlayStation Japan Library <span class="jp">日本発売タイトル</span></h1>
+    <p class="sub" id="summary">Loading…</p>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Platform"></nav>
+  <div class="controls">
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+      <input id="q" type="search" placeholder="Search title (English or 日本語), serial, publisher…" autocomplete="off" enterkeyhint="search">
+    </label>
+    <button class="filters-btn" id="filtersBtn" type="button" aria-expanded="false" aria-controls="filters">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v2H3zm4 6h10v2H7zm3 6h4v2h-4z"/></svg>Filters<span id="filterCount"></span>
+    </button>
+    <div class="filters" id="filters">
+    <select id="sort" aria-label="Sort">
+      <option value="title">Title A–Z</option>
+      <option value="old">Release date ↑ (oldest)</option>
+      <option value="new">Release date ↓ (newest)</option>
+      <option value="pub">Publisher</option>
+    </select>
+    <select id="year" aria-label="Year"><option value="">All years</option></select>
+    <select id="per" aria-label="Games per page" title="Games per page">
+      <option value="10">10 per page</option>
+      <option value="20">20 per page</option>
+      <option value="30">30 per page</option>
+      <option value="all">All (scroll)</option>
+    </select>
+    <label class="chk"><input type="checkbox" id="covers"> With cover only</label>
+    <label class="chk"><input type="checkbox" id="demos"> Include demos</label>
+    <label class="chk" title="Also list a game under the newer platforms it was re-released on"><input type="checkbox" id="rr"> Re-releases in platform tabs</label>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="listbar"><p class="count" id="count"></p><nav class="pager" id="pagerTop" aria-label="Pages"></nav></div>
+  <div class="grid" id="grid"></div>
+  <nav class="pager bottom" id="pagerBottom" aria-label="Pages"></nav>
+  <div id="more" class="more"></div>
+</main>
+
+<dialog id="detail">
+  <button class="close" id="close" aria-label="Close">×</button>
+  <div class="detail-body" id="detailBody"></div>
+</dialog>
+
+<footer>
+  Data: <a href="https://github.com/niemasd">niemasd GameDB</a>, <a href="https://github.com/xlenore">xlenore covers</a>,
+  <a href="https://github.com/libretro-thumbnails">libretro-thumbnails</a>, <a href="https://www.gametdb.com/PS3">GameTDB</a>, <a href="https://www.igdb.com">IGDB</a>,
+  <a href="https://en.wikipedia.org/wiki/Lists_of_PlayStation_games">Wikipedia</a>. Rebuild with <code>python scripts/build_data.py</code>.
+  <span id="built"></span>
+</footer>
+
+<script src="data/games.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

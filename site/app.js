@@ -1,0 +1,312 @@
+(() => {
+  "use strict";
+  const PLATFORMS = ["PS1", "PS2", "PSP", "PS3", "Vita", "PS4", "PS5"];
+  const NAMES = { PS1: "PlayStation", PS2: "PlayStation 2", PSP: "PlayStation Portable", PS3: "PlayStation 3",
+    Vita: "PlayStation Vita", PS4: "PlayStation 4", PS5: "PlayStation 5" };
+  const COLORS = { PS1: "var(--ps1)", PS2: "var(--ps2)", PSP: "var(--psp)", PS3: "var(--ps3)",
+    Vita: "var(--vita)", PS4: "var(--ps4)", PS5: "var(--ps5)" };
+  const PER_OPTIONS = ["10", "20", "30", "all"];
+  const DEFAULT_PER = "30";
+  const CHUNK = 120; // "All" mode renders progressively while scrolling
+
+  const games = (window.PSJP_GAMES || []).map((g, i) => {
+    g.i = i;
+    g.y = (g.d || "").slice(0, 4);
+    g.rps = [...new Set((g.ed || []).filter(e => e.p && e.p !== g.p).map(e => e.p))];
+    g.hay = [g.t, g.ja, ...(g.aka || []), g.pub, g.dev, g.g, ...(g.ed || []).flatMap(e => [e.s, e.t])]
+      .filter(Boolean).join(" ").toLowerCase();
+    return g;
+  });
+
+  const $ = id => document.getElementById(id);
+  const el = { tabs: $("tabs"), q: $("q"), sort: $("sort"), year: $("year"), covers: $("covers"), demos: $("demos"),
+    rr: $("rr"), per: $("per"), grid: $("grid"), count: $("count"), more: $("more"), dlg: $("detail"),
+    body: $("detailBody"), pagers: [$("pagerTop"), $("pagerBottom")] };
+
+  const mobile = window.matchMedia("(max-width: 760px)");
+  const filtersBtn = $("filtersBtn"), filtersPanel = $("filters"), header = document.querySelector(".top");
+
+  const state = { p: "All", q: "", sort: "title", year: "", covers: false, demos: false, rr: false,
+    per: DEFAULT_PER, page: 1 };
+  let list = [], shown = 0;
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtDate = d => {
+    if (!d) return "";
+    const [y, m, day] = d.split("-");
+    if (!m) return y;
+    const mon = new Date(2000, +m - 1, 1).toLocaleString("en", { month: "short" });
+    return day ? `${mon} ${+day}, ${y}` : `${mon} ${y}`;
+  };
+  const youtube = q => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+  const ytQuery = g => `${g.t} ${NAMES[g.p]}`;
+  const YT_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15V9l5.2 3L10 15z"/></svg>`;
+
+  // ---------- URL hash <-> state
+  function readHash() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    state.p = PLATFORMS.includes(h.get("p")) ? h.get("p") : "All";
+    state.q = h.get("q") || "";
+    state.sort = h.get("sort") || "title";
+    state.year = h.get("y") || "";
+    state.covers = h.get("covers") === "1";
+    state.demos = h.get("demos") === "1";
+    state.rr = h.get("rr") === "1";
+    state.per = PER_OPTIONS.includes(h.get("n")) ? h.get("n") : DEFAULT_PER;
+    state.page = Math.max(1, parseInt(h.get("pg"), 10) || 1);
+  }
+  function writeHash() {
+    const h = new URLSearchParams();
+    if (state.p !== "All") h.set("p", state.p);
+    if (state.q) h.set("q", state.q);
+    if (state.sort !== "title") h.set("sort", state.sort);
+    if (state.year) h.set("y", state.year);
+    if (state.covers) h.set("covers", "1");
+    if (state.demos) h.set("demos", "1");
+    if (state.rr) h.set("rr", "1");
+    if (state.per !== DEFAULT_PER) h.set("n", state.per);
+    if (state.page > 1 && state.per !== "all") h.set("pg", state.page);
+    const s = h.toString();
+    history.replaceState(null, "", s ? "#" + s : location.pathname + location.search);
+  }
+  function syncControls() {
+    el.q.value = state.q; el.sort.value = state.sort; el.year.value = state.year; el.per.value = state.per;
+    el.covers.checked = state.covers; el.demos.checked = state.demos; el.rr.checked = state.rr;
+    for (const b of el.tabs.children) b.setAttribute("aria-pressed", String(b.dataset.p === state.p));
+    updateFilterCount();
+  }
+  function updateFilterCount() {
+    const n = [state.sort !== "title", state.year, state.per !== DEFAULT_PER, state.covers, state.demos, state.rr].filter(Boolean).length;
+    $("filterCount").textContent = n ? String(n) : "";
+  }
+
+  // ---------- filtering
+  function baseFilter(g) {
+    if (!state.demos && g.demo) return false;
+    if (state.covers && !g.img) return false;
+    if (state.year && g.y !== state.year) return false;
+    if (state.q) {
+      for (const w of state.q.toLowerCase().split(/\s+/)) if (w && !g.hay.includes(w)) return false;
+    }
+    return true;
+  }
+  const cmpTitle = (a, b) => a.t.localeCompare(b.t, "en", { sensitivity: "base", numeric: true });
+  const SORTS = {
+    title: cmpTitle,
+    old: (a, b) => (a.d || "9999").localeCompare(b.d || "9999") || cmpTitle(a, b),
+    new: (a, b) => (b.d || "").localeCompare(a.d || "") || cmpTitle(a, b),
+    pub: (a, b) => (a.pub || "￿").localeCompare(b.pub || "￿") || cmpTitle(a, b),
+  };
+
+  // filters changed -> recompute list and go back to page 1 (keepPage: initial load from URL)
+  function apply(keepPage) {
+    const base = games.filter(baseFilter);
+    const counts = { All: base.length };
+    const onPlat = (g, p) => g.p === p || (state.rr && g.rps.includes(p));
+    for (const g of base) for (const p of PLATFORMS) if (onPlat(g, p)) counts[p] = (counts[p] || 0) + 1;
+    for (const b of el.tabs.children) b.querySelector("span").textContent = (counts[b.dataset.p] || 0).toLocaleString();
+    list = state.p === "All" ? base : base.filter(g => onPlat(g, state.p));
+    list.sort(SORTS[state.sort] || cmpTitle);
+    if (!keepPage) state.page = 1;
+    updateFilterCount();
+    render();
+  }
+
+  // ---------- paging
+  const perPage = () => (state.per === "all" ? Infinity : +state.per);
+  const pageCount = () => (state.per === "all" ? 1 : Math.max(1, Math.ceil(list.length / perPage())));
+
+  function render() {
+    state.page = Math.min(Math.max(1, state.page), pageCount());
+    const n = list.length;
+    let label = `${n.toLocaleString()} ${n === 1 ? "game" : "games"}` +
+      (state.p !== "All" ? ` on ${NAMES[state.p]}` : "") + (state.q ? ` matching “${state.q}”` : "");
+    if (state.per !== "all" && n) {
+      const from = (state.page - 1) * perPage() + 1, to = Math.min(n, state.page * perPage());
+      label = `Showing ${from.toLocaleString()}–${to.toLocaleString()} of ${label}`;
+    }
+    el.count.textContent = label;
+    el.grid.innerHTML = n ? "" : `<div class="empty">No games match.</div>`;
+    if (state.per === "all") {
+      shown = 0;
+      renderMore();
+    } else {
+      const start = (state.page - 1) * perPage();
+      el.grid.innerHTML = cardsHTML(list.slice(start, start + perPage())) || el.grid.innerHTML;
+      shown = list.length; // disables progressive loading
+    }
+    renderPagers();
+    writeHash();
+  }
+
+  function pageItems(cur, total) {
+    // 1 … cur-2 cur-1 cur cur+1 cur+2 … total   (±1 on phones)
+    const r = mobile.matches ? 1 : 2, set = new Set([1, total]);
+    for (let p = cur - r; p <= cur + r; p++) if (p >= 1 && p <= total) set.add(p);
+    const pages = [...set].sort((a, b) => a - b), out = [];
+    pages.forEach((p, i) => {
+      if (i && p - pages[i - 1] > 1) out.push("…");
+      out.push(p);
+    });
+    return out;
+  }
+  function renderPagers() {
+    const total = pageCount(), cur = state.page;
+    const html = state.per === "all" || total <= 1 ? "" : `
+      <button data-go="${cur - 1}" ${cur === 1 ? "disabled" : ""} aria-label="Previous page">‹<span class="lbl"> Prev</span></button>
+      ${pageItems(cur, total).map(p => p === "…" ? `<span class="gap">…</span>`
+        : `<button data-go="${p}" ${p === cur ? 'aria-current="page"' : ""}>${p.toLocaleString()}</button>`).join("")}
+      <button data-go="${cur + 1}" ${cur === total ? "disabled" : ""} aria-label="Next page"><span class="lbl">Next </span>›</button>
+      <label class="jump">Page <input type="number" min="1" max="${total}" value="${cur}" aria-label="Go to page"> of ${total.toLocaleString()}</label>`;
+    for (const p of el.pagers) p.innerHTML = html;
+  }
+  mobile.addEventListener("change", renderPagers);
+  function goPage(p) {
+    p = Math.min(Math.max(1, p), pageCount());
+    if (p === state.page) return;
+    state.page = p;
+    render();
+    window.scrollTo({ top: 0 });
+    header.classList.remove("hidden");
+  }
+  for (const pager of el.pagers) {
+    pager.addEventListener("click", e => {
+      const b = e.target.closest("button[data-go]");
+      if (b && !b.disabled) goPage(+b.dataset.go);
+    });
+    pager.addEventListener("change", e => { if (e.target.matches("input")) goPage(parseInt(e.target.value, 10) || 1); });
+  }
+
+  // ---------- rendering
+  function coverHTML(g, big) {
+    const badge = `<span class="badge" style="--c:${COLORS[g.p]}">${g.p}</span>` + (g.demo ? `<span class="badge demo">DEMO</span>` : "");
+    const rr = !big && g.rr ? `<span class="rr" title="${g.rr} re-release${g.rr > 1 ? "s" : ""}${g.rps.length ? " (also on " + g.rps.join(", ") + ")" : ""}">↻ ${g.rr}${g.rps.length ? " · " + g.rps.join(" · ") : ""}</span>` : "";
+    if (!g.img) return `<div class="cover ph">${big ? "" : badge + rr}<span class="pht">${esc(g.t)}</span></div>`;
+    return `<div class="cover">${big ? "" : badge + rr}<img src="${esc(g.img)}"${g.alt ? ` data-alt="${esc(g.alt)}"` : ""} alt="${esc(g.t)} cover" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>`;
+  }
+  function cardsHTML(items) {
+    return items.map(g => {
+      const sub = [fmtDate(g.d), g.pub].filter(Boolean).join(" · ");
+      return `<div class="card"><button class="card-open" data-i="${g.i}">${coverHTML(g)}<div class="meta"><div class="t" title="${esc(g.t)}">${esc(g.t)}</div>${g.ja ? `<div class="ja" lang="ja" title="${esc(g.ja)}">${esc(g.ja)}</div>` : ""}<div class="s">${esc(sub) || "&nbsp;"}</div></div></button>` +
+        `<a class="yt" href="${youtube(ytQuery(g))}" target="_blank" rel="noopener" title="Search YouTube for “${esc(ytQuery(g))}”">${YT_ICON}YouTube</a></div>`;
+    }).join("");
+  }
+  function renderMore() {
+    const end = Math.min(list.length, shown + CHUNK);
+    el.grid.insertAdjacentHTML("beforeend", cardsHTML(list.slice(shown, end)));
+    shown = end;
+  }
+  new IntersectionObserver(es => { if (es[0].isIntersecting && shown < list.length) renderMore(); },
+    { rootMargin: "1200px" }).observe(el.more);
+
+  // broken image -> fallback cover, then placeholder
+  document.addEventListener("error", e => {
+    const img = e.target;
+    if (img.tagName !== "IMG" || !img.closest(".cover")) return;
+    if (img.dataset.alt) { const a = img.dataset.alt; delete img.dataset.alt; img.src = a; return; }
+    const cov = img.closest(".cover");
+    cov.classList.add("ph");
+    img.replaceWith(Object.assign(document.createElement("span"), { className: "pht", textContent: img.alt.replace(/ cover$/, "") }));
+  }, true);
+
+  // ---------- detail dialog
+  function openDetail(g) {
+    const rows = [
+      ["Also known as", (g.aka || []).join(" / ")], ["Platform", NAMES[g.p]], ["JP release", fmtDate(g.d)], ["Re-released on", g.rps.map(p => NAMES[p]).join(", ")], ["Publisher", g.pub], ["Developer", g.dev], ["Genre", g.g],
+    ].filter(r => r[1]);
+    const byDate = (a, b) => (a.d || "9999").localeCompare(b.d || "9999");
+    const orig = (g.ed || []).filter(e => !e.re).sort(byDate), re = (g.ed || []).filter(e => e.re).sort(byDate);
+    const anyP = re.some(e => e.p);
+    const edRow = e => `<tr${e.re ? ' class="re"' : ""}>${anyP ? `<td class="c-plat"><span class="plat" style="--c:${COLORS[e.p || g.p]}">${e.p || g.p}</span></td>` : ""}<td class="c-ser${e.s ? "" : " none"}">${esc(e.s || "—")}</td><td class="c-date">${esc(fmtDate(e.d)) || "—"}</td><td class="c-title">${esc(e.t)}${e.n ? ` <span style="color:var(--dim)">(${e.n} discs)</span>` : ""}</td></tr>`;
+    const section = (label, items) => items.length ? `<tr class="sec"><td colspan="${anyP ? 4 : 3}">${label}</td></tr>${items.map(edRow).join("")}` : "";
+    const edTable = orig.some(e => e.s) || orig.length + re.length > 1 ? `
+      <h3 style="margin:18px 0 6px;font-size:14px;color:var(--dim);font-weight:600">Releases (${orig.length + re.length})</h3>
+      <div class="table-wrap"><table class="editions"><thead><tr>${anyP ? "<th>Platform</th>" : ""}<th>Serial</th><th>Date</th><th>Title</th></tr></thead><tbody>
+      ${re.length ? section("Original release", orig) + section(`Re-releases (${re.length})`, re) : orig.map(edRow).join("")}
+      </tbody></table></div>` : "";
+    const q = encodeURIComponent(`${g.t} ${NAMES[g.p]}`);
+    const links = [
+      `<a class="yt-btn" href="${youtube(ytQuery(g))}" target="_blank" rel="noopener">${YT_ICON}YouTube</a>`,
+      g.ja && `<a class="yt-btn" href="${youtube(g.ja + " " + NAMES[g.p])}" target="_blank" rel="noopener" lang="ja">${YT_ICON}YouTube (日本語)</a>`,
+      g.igdb && `<a href="${esc(g.igdb)}" target="_blank" rel="noopener">IGDB ↗</a>`,
+      g.link && `<a href="${esc(g.link)}" target="_blank" rel="noopener">${g.link.includes("wikipedia") ? "Wikipedia article" : "GameTDB"} ↗</a>`,
+      `<a href="https://en.wikipedia.org/w/index.php?search=${q}" target="_blank" rel="noopener">Wikipedia ↗</a>`,
+      `<a href="https://ja.wikipedia.org/w/index.php?search=${encodeURIComponent(g.ja || g.t)}" target="_blank" rel="noopener">Wikipedia (JA) ↗</a>`,
+      `<a href="https://www.google.com/search?tbm=isch&q=${g.ja ? encodeURIComponent(g.ja + " " + NAMES[g.p]) : q + "%20Japan"}" target="_blank" rel="noopener">Image search ↗</a>`,
+    ].filter(Boolean).join("");
+    el.body.innerHTML = `${coverHTML(g, true)}<div><h2>${esc(g.t)}</h2>${g.ja ? `<div class="ja-big" lang="ja">${esc(g.ja)}</div>` : ""}
+      ${g.demo ? `<div style="color:#e5a50a;font-size:12px;font-weight:600">DEMO / NON-RETAIL</div>` : ""}
+      <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${edTable}
+      <div class="links">${links}</div></div>`;
+    el.dlg.showModal();
+  }
+  el.grid.addEventListener("click", e => {
+    const c = e.target.closest(".card-open");
+    if (c) openDetail(games[+c.dataset.i]);
+  });
+  $("close").onclick = () => el.dlg.close();
+  el.dlg.addEventListener("click", e => { if (e.target === el.dlg) el.dlg.close(); });
+
+  // ---------- controls
+  el.tabs.innerHTML = ["All", ...PLATFORMS].map(p =>
+    `<button data-p="${p}" aria-pressed="false" title="${NAMES[p] || "All platforms"}">${p}<span></span></button>`).join("");
+  el.tabs.onclick = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    state.p = b.dataset.p; syncControls(); apply(); window.scrollTo({ top: 0 });
+  };
+  const years = [...new Set(games.map(g => g.y).filter(Boolean))].sort();
+  el.year.insertAdjacentHTML("beforeend", years.map(y => `<option>${y}</option>`).join(""));
+
+  let t;
+  el.q.oninput = () => { clearTimeout(t); t = setTimeout(() => { state.q = el.q.value.trim(); apply(); }, 150); };
+  el.sort.onchange = () => { state.sort = el.sort.value; apply(); };
+  el.year.onchange = () => { state.year = el.year.value; apply(); };
+  el.covers.onchange = () => { state.covers = el.covers.checked; apply(); };
+  el.demos.onchange = () => { state.demos = el.demos.checked; apply(); };
+  el.rr.onchange = () => { state.rr = el.rr.checked; apply(); };
+  el.per.onchange = () => { state.per = el.per.value; state.page = 1; render(); window.scrollTo({ top: 0 }); };
+  document.addEventListener("keydown", e => {
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+    if (el.dlg.open) return;
+    if (e.key === "/" && document.activeElement !== el.q) { e.preventDefault(); el.q.focus(); el.q.select(); }
+    else if (!typing && e.key === "ArrowLeft" && state.per !== "all") goPage(state.page - 1);
+    else if (!typing && e.key === "ArrowRight" && state.per !== "all") goPage(state.page + 1);
+  });
+
+  // ---------- phones: collapsible filters + header that hides while scrolling down
+  const setFilters = open => {
+    filtersPanel.classList.toggle("open", open);
+    filtersBtn.setAttribute("aria-expanded", String(open));
+  };
+  filtersBtn.onclick = () => setFilters(!filtersPanel.classList.contains("open"));
+  document.addEventListener("click", e => {
+    if (filtersPanel.classList.contains("open") && !e.target.closest("#filters, #filtersBtn")) setFilters(false);
+  });
+  mobile.addEventListener("change", () => { if (!mobile.matches) { setFilters(false); header.classList.remove("hidden"); } });
+  let lastY = window.scrollY;
+  window.addEventListener("scroll", () => {
+    const y = window.scrollY;
+    if (!mobile.matches || filtersPanel.classList.contains("open") || document.activeElement === el.q) {
+      lastY = y;
+      return;
+    }
+    if (y > lastY + 6 && y > header.offsetHeight) header.classList.add("hidden");
+    else if (y < lastY - 6 || y < header.offsetHeight) header.classList.remove("hidden");
+    lastY = y;
+  }, { passive: true });
+  el.q.addEventListener("keydown", e => { if (e.key === "Enter" && mobile.matches) el.q.blur(); }); // hide keyboard
+
+  const meta = window.PSJP_META || {};
+  const withImg = games.filter(g => g.img).length;
+  $("summary").textContent = `${games.length.toLocaleString()} games released in Japan across ${PLATFORMS.length} PlayStation platforms · ${withImg.toLocaleString()} with cover art`;
+  if (meta.built) $("built").textContent = ` Data built ${meta.built}.`;
+
+  const want = new URLSearchParams(location.hash.slice(1)).get("open");
+  readHash(); syncControls(); apply(true);
+  if (want) {
+    const named = games.filter(g => g.t === want).sort((a, b) => !!a.demo - !!b.demo);  // retail before demo
+    const hit = named.find(g => state.p === "All" || g.p === state.p) || named[0];
+    if (hit) openDetail(hit);
+  }
+})();
