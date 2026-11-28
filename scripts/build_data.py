@@ -204,7 +204,7 @@ class Catalogue:
         if g is None:
             g = self.groups[key] = {"p": platform, "t": strip_reissue(base_title(title))[0], "ed": [], "demo": demo,
                                     "pub": "", "dev": "", "g": "", "img": None, "link": link}
-        g["ed"].append({"s": serial, "d": norm_date(date), "t": title})
+        g["ed"].append({"s": serial, "d": norm_date(date), "t": title, "img": img})
         for k, v in (("pub", publisher), ("dev", developer), ("g", genre)):
             if not g[k] and clean(v):
                 g[k] = clean(v)
@@ -228,9 +228,10 @@ class Catalogue:
                     if e["s"]:
                         seen[k]["s"] = (seen[k]["s"] + ", " + e["s"]).strip(", ")
                     seen[k]["n"] += 1
+                    seen[k]["img"] = seen[k]["img"] or e["img"]
                     continue
                 r = {"s": e["s"], "d": e["d"], "t": base_title(e["t"]), "n": 1,
-                     "re": int(strip_reissue(base_title(e["t"]))[1])}
+                     "re": int(strip_reissue(base_title(e["t"]))[1]), "img": e["img"]}
                 seen[k] = r
                 rows.append(r)
             orig = [r for r in rows if not r["re"] and r["d"]] or [r for r in rows if r["d"]]
@@ -240,6 +241,9 @@ class Catalogue:
                     if not r["re"] and r["d"] and months(r["d"]) - months(orig[0]["d"]) >= 6:
                         r["re"] = 1
             rec = {"p": g["p"], "t": g["t"], "d": orig[0]["d"] if orig else ""}
+            first_img = next((r["img"] for r in rows if not r["re"] and r["img"]), None)
+            if first_img:  # card shows the original release's cover, not a reissue's
+                g["img"] = first_img
             for k in ("pub", "dev", "g", "img", "link", "aka"):
                 if g.get(k):
                     rec[k] = g[k]
@@ -820,6 +824,8 @@ def absorb(target, src):
     """Put src's releases under target as re-releases."""
     for e in src.get("ed") or [{"t": src["t"], "d": src.get("d", "")}]:
         e = dict(e, re=1)
+        if not e.get("img") and src.get("img"):
+            e["img"] = src["img"]
         if src["p"] != target["p"]:
             e["p"] = src["p"]
         target["ed"].append(e)
@@ -864,7 +870,7 @@ def merge_rereleases(games):
                 continue
             if len(g["t"]) < len(t["t"]) and t.get("d") == g.get("d"):
                 t["t"], g["t"] = g["t"], t["t"]  # same day: the shorter name becomes the card title
-            t["ed"] += g.get("ed", [])
+            t["ed"] += [e if e.get("img") or not g.get("img") else dict(e, img=g["img"]) for e in g.get("ed", [])]
             t.setdefault("aka", [])
             t["aka"] += [n for n in [g["t"], *(g.get("aka") or [])] if n != t["t"] and n not in t["aka"]]
             for f in ("ja", "pub", "dev", "g", "igdb", "link", "img", "d"):
@@ -934,6 +940,9 @@ def merge_rereleases(games):
                     e["re"] = 1
         g.pop("_iid", None)
         g.pop("_jpd", None)
+        for e in g.get("ed", []):  # per-release covers; 1 = "same as the card's cover" (keeps the file small)
+            if e.get("img") and e["img"] == g.get("img"):
+                e["img"] = 1
         rr =sum(1 for e in g.get("ed", []) if e.get("re"))
         if rr and rr < len(g["ed"]):
             g["rr"] = rr

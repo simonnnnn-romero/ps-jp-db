@@ -215,9 +215,12 @@
       ["Also known as", (g.aka || []).join(" / ")], ["Platform", NAMES[g.p]], ["JP release", fmtDate(g.d)], ["Re-released on", g.rps.map(p => NAMES[p]).join(", ")], ["Publisher", g.pub], ["Developer", g.dev], ["Genre", g.g],
     ].filter(r => r[1]);
     const byDate = (a, b) => (a.d || "9999").localeCompare(b.d || "9999");
-    const orig = (g.ed || []).filter(e => !e.re).sort(byDate), re = (g.ed || []).filter(e => e.re).sort(byDate);
+    const eds = (g.ed || []).map(e => e.img === 1 ? { ...e, img: g.img } : e);  // 1 = same cover as the card
+    const orig = eds.filter(e => !e.re).sort(byDate), re = eds.filter(e => e.re).sort(byDate);
     const anyP = re.some(e => e.p);
-    const edRow = e => `<tr${e.re ? ' class="re"' : ""}>${anyP ? `<td class="c-plat"><span class="plat" style="--c:${COLORS[e.p || g.p]}">${e.p || g.p}</span></td>` : ""}<td class="c-ser${e.s ? "" : " none"}">${esc(e.s || "—")}</td><td class="c-date">${esc(fmtDate(e.d)) || "—"}</td><td class="c-title">${esc(e.t)}${e.n ? ` <span style="color:var(--dim)">(${e.n} discs)</span>` : ""}</td></tr>`;
+    // releases that have a cover can be clicked to show it
+    edView = [...orig, ...re];
+    const edRow = e => `<tr class="${e.re ? "re" : ""}${e.img ? " pick" : ""}"${e.img ? ` data-k="${edView.indexOf(e)}" tabindex="0" title="Show this release's cover"` : ""}>${anyP ? `<td class="c-plat"><span class="plat" style="--c:${COLORS[e.p || g.p]}">${e.p || g.p}</span></td>` : ""}<td class="c-ser${e.s ? "" : " none"}">${esc(e.s || "—")}</td><td class="c-date">${esc(fmtDate(e.d)) || "—"}</td><td class="c-title"><div class="ed-t">${e.img ? `<img class="ed-thumb" src="${esc(e.img)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}<span>${esc(e.t)}${e.n ? ` <span style="color:var(--dim)">(${e.n} discs)</span>` : ""}</span></div></td></tr>`;
     const section = (label, items) => items.length ? `<tr class="sec"><td colspan="${anyP ? 4 : 3}">${label}</td></tr>${items.map(edRow).join("")}` : "";
     const edTable = orig.some(e => e.s) || orig.length + re.length > 1 ? `
       <h3 style="margin:18px 0 6px;font-size:14px;color:var(--dim);font-weight:600">Releases (${orig.length + re.length})</h3>
@@ -234,12 +237,47 @@
       `<a href="https://ja.wikipedia.org/w/index.php?search=${encodeURIComponent(g.ja || g.t)}" target="_blank" rel="noopener">Wikipedia (JA) ↗</a>`,
       `<a href="https://www.google.com/search?tbm=isch&q=${g.ja ? encodeURIComponent(g.ja + " " + NAMES[g.p]) : q + "%20Japan"}" target="_blank" rel="noopener">Image search ↗</a>`,
     ].filter(Boolean).join("");
-    el.body.innerHTML = `${coverHTML(g, true)}<div><h2>${esc(g.t)}</h2>${g.ja ? `<div class="ja-big" lang="ja">${esc(g.ja)}</div>` : ""}
+    el.body.innerHTML = `<div class="cover-col">${coverHTML(g, true)}<div class="cover-cap" hidden></div></div><div><h2>${esc(g.t)}</h2>${g.ja ? `<div class="ja-big" lang="ja">${esc(g.ja)}</div>` : ""}
       ${g.demo ? `<div style="color:#e5a50a;font-size:12px;font-weight:600">DEMO / NON-RETAIL</div>` : ""}
       <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${edTable}
       <div class="links">${links}</div></div>`;
+    edGame = g;
     el.dlg.showModal();
   }
+  let edView = [], edGame = null;
+  function showCover(k) {
+    const g = edGame, e = k == null ? null : edView[k];
+    const cov = el.body.querySelector(".cover"), cap = el.body.querySelector(".cover-cap");
+    const src = e ? e.img : g.img;
+    cov.className = src ? "cover" : "cover ph";
+    cov.innerHTML = src
+      ? `<img src="${esc(src)}"${!e && g.alt ? ` data-alt="${esc(g.alt)}"` : ""} alt="${esc(e ? e.t : g.t)} cover" decoding="async" referrerpolicy="no-referrer">`
+      : `<span class="pht">${esc(g.t)}</span>`;
+    el.body.querySelectorAll("tr.pick").forEach(r => r.classList.toggle("on", r.dataset.k === String(k)));
+    const isMain = !e || (e.img === g.img);
+    cap.hidden = isMain;
+    if (!isMain) {
+      const info = [NAMES[e.p || g.p], fmtDate(e.d), e.s && e.s.split(",")[0]].filter(Boolean).join(" · ");
+      cap.innerHTML = `<div><b>${esc(e.t)}</b>${e.re ? ' <span class="cap-re">re-release</span>' : ""}</div><div class="cap-info">${esc(info)}</div><button type="button" class="cap-back">← Main cover</button>`;
+    }
+    if (mobile.matches) cov.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  el.body.addEventListener("click", e => {
+    if (e.target.closest(".cap-back")) return showCover(null);
+    const r = e.target.closest("tr.pick");
+    if (r) showCover(r.classList.contains("on") ? null : +r.dataset.k);
+  });
+  el.body.addEventListener("keydown", e => {
+    const r = e.target.closest("tr.pick");
+    if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); r.click(); }
+  });
+  // a release thumbnail that fails to load: that row has no usable cover
+  el.body.addEventListener("error", e => {
+    if (!e.target.classList?.contains("ed-thumb")) return;
+    const r = e.target.closest("tr.pick");
+    e.target.remove();
+    if (r) { r.classList.remove("pick"); r.removeAttribute("tabindex"); r.removeAttribute("title"); }
+  }, true);
   el.grid.addEventListener("click", e => {
     const c = e.target.closest(".card-open");
     if (c) openDetail(games[+c.dataset.i]);

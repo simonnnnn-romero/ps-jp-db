@@ -104,7 +104,20 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   font-size: 28px; cursor: pointer; line-height: 1; z-index: 1; }
 .close:hover { color: var(--text); }
 .detail-body { display: grid; grid-template-columns: 300px 1fr; gap: 24px; padding: 24px; }
+.detail-body .cover-col { position: sticky; top: 0; align-self: start; display: grid; gap: 10px; }
 .detail-body .cover { aspect-ratio: auto; min-height: 300px; }
+.cover-cap { font-size: 13px; line-height: 1.4; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.03); }
+.cover-cap .cap-info { color: var(--dim); font-size: 12px; margin-top: 2px; }
+.cover-cap .cap-re { font-size: 10px; font-weight: 700; text-transform: uppercase; color: #e5a50a; margin-left: 4px; }
+.cover-cap .cap-back { margin-top: 8px; background: none; border: 1px solid var(--line); color: inherit; border-radius: 8px;
+  padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.cover-cap .cap-back:hover { border-color: var(--dim); }
+.editions tr.pick { cursor: pointer; }
+.editions tr.pick:hover td { background: rgba(255,255,255,.04); }
+.editions tr.pick:focus-visible { outline: 2px solid var(--accent, #4c8dff); outline-offset: -2px; }
+.editions tr.pick.on td { background: rgba(76,141,255,.14); color: inherit; }
+.ed-t { display: flex; align-items: center; gap: 8px; }
+.ed-thumb { flex: none; width: 26px; height: 34px; object-fit: cover; border-radius: 3px; margin: -4px 0; background: #222; }
 .detail-body .cover img { height: auto; max-height: 70vh; }
 .detail-body h2 { margin: 0 0 4px; font-size: 22px; line-height: 1.25; padding-right: 24px; }
 .detail-body dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; margin: 16px 0; }
@@ -173,7 +186,8 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   .close { position: sticky; top: 8px; float: right; margin: 8px 8px 0 0; width: 40px; height: 40px; border-radius: 50%;
     background: rgba(0,0,0,.6); color: var(--text); font-size: 26px; }
   .detail-body { grid-template-columns: 1fr; gap: 16px; padding: 16px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
-  .detail-body .cover { min-height: 0; max-width: 240px; width: 70%; justify-self: center; }
+  .detail-body .cover-col { position: static; max-width: 240px; width: 70%; justify-self: center; }
+  .detail-body .cover { min-height: 0; }
   .detail-body .cover img { max-height: 45vh; }
   .detail-body h2 { font-size: 20px; padding-right: 0; }
   .detail-body dl { grid-template-columns: 104px 1fr; font-size: 14px; }
