@@ -81,6 +81,7 @@ main { padding: 16px 24px 40px; }
 .shop-btn:hover { filter: brightness(1.15); }
 .shop-btn.surugaya { --shop: #c75a00; }
 .shop-btn.yahoo { --shop: #6001d2; }
+.shop-btn.ebay { --shop: #0064d2; }
 .cover { position: relative; aspect-ratio: 3 / 4; background: var(--panel); border-radius: 6px; overflow: hidden;
   border: 1px solid var(--line); transition: transform .15s, border-color .15s; }
 .card-open:hover .cover { transform: translateY(-3px); border-color: #3a4357; }
