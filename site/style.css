@@ -169,7 +169,8 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   background: var(--panel2); border-left: 3px solid var(--c); }
 .editions th { color: var(--dim); font-weight: 500; }
 .editions td:first-child { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: nowrap; }
-.links { margin-top: 14px; display: flex; gap: 14px; flex-wrap: wrap; }
+.links { margin-top: 14px; display: flex; flex-direction: column; gap: 12px; }
+.link-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
 /* ---------- touch devices: no hover lift */
 @media (hover: none) {
   .card-open:hover .cover { transform: none; border-color: var(--line); }
@@ -244,7 +245,7 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   .editions td.c-ser.none { display: none; }
   .editions tr.sec { display: block; border-bottom: 0; padding: 14px 2px 0; }
   .editions tr.sec td { padding: 0; }
-  .links { gap: 10px 14px; }
+  .link-row { gap: 10px 14px; }
   .yt-btn, .shop-btn { padding: 10px 14px; flex: 1 1 auto; justify-content: center; }
 
   footer { padding: 18px 12px calc(24px + env(safe-area-inset-bottom)); }

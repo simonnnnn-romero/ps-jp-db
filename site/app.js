@@ -292,19 +292,26 @@
     // eBay (US): search by the English title, limited to Video Games with region NTSC-J
     const enT = [g.t, ...(g.aka || [])].find(t => t && !JA_RE.test(t));
     const ebayQ = enT && `${enT} ${g.p === "Vita" ? "PS Vita" : g.p}`;
-    const links = [
+    const ytLinks = [
       `<a class="yt-btn" href="${youtube(ytQuery(g))}" target="_blank" rel="noopener">${YT_ICON}YouTube</a>`,
       g.ja && `<a class="yt-btn" href="${youtube(g.ja + " " + NAMES[g.p])}" target="_blank" rel="noopener" lang="ja">${YT_ICON}YouTube (日本語)</a>`,
+    ];
+    const shopLinks = [
       shopQ && `<a class="shop-btn surugaya" href="https://www.suruga-ya.jp/search?category=2&search_word=${encodeURIComponent(shopQ)}&searchbox=1" target="_blank" rel="noopener" title="Search Suruga-ya for “${esc(shopQ)}”">Suruga-ya ↗</a>`,
       // Yahoo puts the query in the path, so a "/" in a title would break it
       shopQ && `<a class="shop-btn yahoo" href="https://auctions.yahoo.co.jp/search/search/${encodeURIComponent(shopQ.replace(/\//g, " "))}/25464?fixed=0&b=1&n=50&select=23&mode=3&dest_pref_code=13" target="_blank" rel="noopener" title="Search Yahoo! Auctions for “${esc(shopQ)}”">Yahoo! Auctions ↗</a>`,
       ebayQ && `<a class="shop-btn ebay" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(ebayQ)}&_sacat=0&_from=R40&LH_TitleDesc=0&Region%2520Code=NTSC%252DJ%2520%2528Japan%2529&_dcat=139973" target="_blank" rel="noopener" title="Search eBay for “${esc(ebayQ)}” (NTSC-J)">eBay ↗</a>`,
+    ];
+    const extraLinks = [
       g.igdb && `<a href="${esc(g.igdb)}" target="_blank" rel="noopener">IGDB ↗</a>`,
       g.link && `<a href="${esc(g.link)}" target="_blank" rel="noopener">${g.link.includes("wikipedia") ? "Wikipedia article" : "GameTDB"} ↗</a>`,
       `<a href="https://en.wikipedia.org/w/index.php?search=${q}" target="_blank" rel="noopener">Wikipedia ↗</a>`,
       `<a href="https://ja.wikipedia.org/w/index.php?search=${encodeURIComponent(g.ja || g.t)}" target="_blank" rel="noopener">Wikipedia (JA) ↗</a>`,
       `<a href="https://www.google.com/search?tbm=isch&q=${g.ja ? encodeURIComponent(g.ja + " " + NAMES[g.p]) : q + "%20Japan"}" target="_blank" rel="noopener">Image search ↗</a>`,
-    ].filter(Boolean).join("");
+    ];
+    // one row each: YouTube, shops, other sites (empty rows are left out)
+    const links = [ytLinks, shopLinks, extraLinks].map(r => r.filter(Boolean).join(""))
+      .filter(Boolean).map(r => `<div class="link-row">${r}</div>`).join("");
     el.body.innerHTML = `<div class="cover-col">${coverHTML(g, true)}<div class="cover-cap" hidden></div></div><div><h2>${esc(g.t)}</h2>${g.ja ? `<div class="ja-big" lang="ja">${esc(g.ja)}</div>` : ""}
       <div class="list-acts">${listActsHTML(g)}</div>
       ${g.demo ? `<div style="color:#e5a50a;font-size:12px;font-weight:600">DEMO / NON-RETAIL</div>` : ""}
