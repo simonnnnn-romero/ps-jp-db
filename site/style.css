@@ -76,6 +76,11 @@ main { padding: 16px 24px 40px; }
   background: #c4161c; padding: 5px 12px; border-radius: 6px; font-weight: 600; }
 .yt-btn svg { fill: #fff; }
 .yt-btn:hover { background: #e0181f; }
+.shop-btn { display: inline-flex; align-items: center; text-decoration: none; color: #fff !important;
+  padding: 5px 12px; border-radius: 6px; font-weight: 600; background: var(--shop); }
+.shop-btn:hover { filter: brightness(1.15); }
+.shop-btn.surugaya { --shop: #c75a00; }
+.shop-btn.yahoo { --shop: #6001d2; }
 .cover { position: relative; aspect-ratio: 3 / 4; background: var(--panel); border-radius: 6px; overflow: hidden;
   border: 1px solid var(--line); transition: transform .15s, border-color .15s; }
 .card-open:hover .cover { transform: translateY(-3px); border-color: #3a4357; }
@@ -239,7 +244,7 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   .editions tr.sec { display: block; border-bottom: 0; padding: 14px 2px 0; }
   .editions tr.sec td { padding: 0; }
   .links { gap: 10px 14px; }
-  .yt-btn { padding: 10px 14px; flex: 1 1 auto; justify-content: center; }
+  .yt-btn, .shop-btn { padding: 10px 14px; flex: 1 1 auto; justify-content: center; }
 
   footer { padding: 18px 12px calc(24px + env(safe-area-inset-bottom)); }
 }
