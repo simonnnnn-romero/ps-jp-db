@@ -29,6 +29,8 @@ The script needs only the Python standard library. It writes `site/data/games.js
 | PS3 | [GameTDB](https://www.gametdb.com/PS3) (NTSC-J) | GameTDB |
 | Vita, PS4, PS5 | English Wikipedia game lists (rows with a JP release date) | Wikipedia article images |
 
+**Japanese titles** come from IGDB (below) where it has one. For other games the build looks up each release's serial in [Redump](http://redump.org)'s Japanese disc lists (PS1, PS2, PSP, PS3) and in GameTDB (PS3). For Vita, PS4 and PS5, it uses the title of the Japanese Wikipedia article that the game's English article links to. The Suruga-ya and Yahoo! Auctions links appear only for games with a Japanese title.
+
 ### IGDB enrichment (optional)
 
 If IGDB credentials are set, the build also matches each game against [IGDB](https://www.igdb.com) by title and alternate names. It then adds:

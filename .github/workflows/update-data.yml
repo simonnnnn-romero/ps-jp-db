@@ -43,6 +43,18 @@ jobs:
         with:
           python-version: "3.13"
 
+      # Redump's disc lists (~300 pages, used for Japanese titles) change slowly: crawl them once a month
+      - name: Month
+        id: month
+        if: steps.secrets.outputs.ok == 'true'
+        run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          path: .cache/redump_*
+          key: redump-${{ steps.month.outputs.m }}
+
       - name: Remember current game count
         if: steps.secrets.outputs.ok == 'true'
         run: |

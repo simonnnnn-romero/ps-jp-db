@@ -57,8 +57,8 @@ def fetch(url, name=None, binary=False):
                     wait = max(wait * 4, int(e.headers.get("Retry-After") or 0))
                 print(f"   retry in {wait}s:", e, file=sys.stderr)
                 time.sleep(wait)
-        if "wikipedia.org" in url:
-            time.sleep(1.5)  # be polite to the Wikipedia API
+        if "wikipedia.org" in url or "redump.org" in url:
+            time.sleep(1.5)  # be polite to the Wikipedia API / Redump
     data = path.read_bytes()
     return data if binary else data.decode("utf-8", "replace")
 
@@ -133,6 +133,14 @@ DISC_RE = re.compile(r"\s*\((?:Disc|Disk|CD)\s*\d+[^)]*\).*$", re.I)
 DEMO_RE = re.compile(r"\b(demo|trial|taikenban|sampler|preview|premium disc|tentou|"
                      r"press disc|promo|beta|prototype|kiosk|special disc|bonus disc)\b|体験版", re.I)
 DEMO_PREFIX = ("PAPX", "PCPX", "PBPX", "PTPX", "DTL", "KRT", "PCPD", "SCZS")
+
+
+HAS_JA = re.compile(r"[぀-ヿ一-鿿ｦ-ﾟ]")  # kana or kanji
+JA_BY_SERIAL = {}  # serial_key -> Japanese title, filled while loading the lists (GameTDB) and from Redump
+
+
+def serial_key(s):
+    return re.sub(r"[^0-9A-Z]", "", (s or "").upper())
 
 
 def clean(v):
@@ -322,6 +330,8 @@ def build_ps3(cat):
         for loc in g.findall("locale"):
             if loc.get("lang") == "JA" and loc.findtext("title"):
                 title = loc.findtext("title")
+        if title and HAS_JA.search(title):
+            JA_BY_SERIAL.setdefault(serial_key(gid), title)
         en = next((l.findtext("title") for l in g.findall("locale") if l.get("lang") == "EN"), None)
         title = en or title or g.get("name", "")
         title = re.sub(r"\s*\((?:Japan|JA|EN|Asia)[^)]*\)\s*$", "", title)
@@ -777,6 +787,155 @@ def enrich_with_igdb(games):
     return games + added
 
 
+# ---------------------------------------------------------------- Japanese titles for games IGDB had none for
+REDUMP_SYSTEMS = {"psx": "PS1", "ps2": "PS2", "psp": "PSP", "ps3": "PS3"}
+
+
+def ja_clean(t):
+    """Full-width letters/digits/spaces -> normal ones, so shop searches match; kana and kanji are kept."""
+    import unicodedata
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", html.unescape(t))).strip()
+
+
+def redump_ja(system):
+    """Read Redump's Japan disc list (100 per page): serial -> Japanese title ("foreign title").
+    Its pager counts every disc of the system, not just Japan's, so read until a page is not full."""
+    """Read Redump's Japan disc list (100 per page).
+    Returns ({serial_key: Japanese title}, {romaji title key: {Japanese titles}}).
+    Its pager counts every disc of the system, not just Japan's, so read until a page is not full."""
+    url = f"http://redump.org/discs/system/{system}/region/J/"
+    by_serial, by_key, pages = {}, {}, 0
+    for p in range(1, 500):
+        rows = fetch(url + (f"?page={p}" if p > 1 else ""), f"redump_{system}_{p}.html").split("<tr>")[1:]
+        pages += 1
+        for serials, romaji, ja in redump_rows(rows):
+            for s in serials:
+                by_serial.setdefault(s, ja)
+            for k in title_keys(romaji):
+                by_key.setdefault(k, set()).add(ja)
+        if len(rows) < 100:
+            break
+    print(f"Redump {system}: {pages} pages, {len(by_serial)} serials with a Japanese title", file=sys.stderr)
+    return by_serial, by_key
+
+
+def redump_rows(rows):
+    """Table rows of one Redump list page -> [(serial keys, romaji title, Japanese title)]."""
+    out = []
+    for row in rows:
+        m = re.search(r'<a href="/disc/\d+/">(.*?)<br /><span class="small">(.*?)</span>', row)
+        cells = re.findall(r"<td([^>]*)>(.*?)</td>", row, re.S)
+        if not m or len(cells) < 7:
+            continue
+        ja = ja_clean(m.group(2))
+        if not HAS_JA.search(ja):
+            continue
+        attrs, text = cells[6]  # Serial column; several serials are listed in its tooltip
+        serials = re.search(r'title="([^"]+)"', attrs)
+        keys = [k for s in re.split(r",\s*", serials.group(1) if serials else text) if (k := serial_key(s))]
+        out.append((keys, html.unescape(m.group(1)), ja))
+    return out
+
+
+def wp_ja_titles(titles):
+    """English Wikipedia article -> (article it resolves to after redirects, title of its Japanese counterpart)."""
+    out, titles = {}, sorted(set(titles))
+    for i in range(0, len(titles), 50):
+        chunk = titles[i:i + 50]
+        q = urllib.parse.urlencode({
+            "action": "query", "format": "json", "formatversion": 2, "redirects": 1,
+            "prop": "langlinks", "lllang": "ja", "lllimit": "max", "titles": "|".join(chunk)})
+        data = json.loads(fetch("https://en.wikipedia.org/w/api.php?" + q,
+                                "wpja_" + hashlib.md5("|".join(chunk).encode()).hexdigest()[:16] + ".json"))
+        qd = data.get("query", {})
+        alias = {n["from"]: n["to"] for kind in ("normalized", "redirects") for n in qd.get(kind, [])}
+        found = {pg["title"]: pg["langlinks"][0]["title"] for pg in qd.get("pages", []) if pg.get("langlinks")}
+        for t in chunk:
+            r = t
+            for _ in range(3):
+                r = alias.get(r, r)
+            if r in found:
+                out[t] = (r, found[r])
+    return out
+
+
+def wikidata_ja_by_igdb():
+    """IGDB slug -> Japanese label of the Wikidata item with that IGDB game ID (P5794): one query."""
+    q = 'SELECT ?igdb ?ja WHERE { ?item wdt:P5794 ?igdb; rdfs:label ?ja. FILTER(LANG(?ja) = "ja") }'
+    data = json.loads(fetch("https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": q, "format": "json"}),
+                            "wikidata_igdb_ja.json"))
+    out = {}
+    for b in data["results"]["bindings"]:
+        ja = b["ja"]["value"]
+        if HAS_JA.search(ja):
+            out.setdefault(b["igdb"]["value"], ja)
+    return out
+
+
+def add_japanese_titles(games):
+    """Fill in "ja" where IGDB had no Japanese title: by disc serial (Redump, GameTDB), then by Redump's
+    romanised title, then via Wikipedia."""
+    by_key = {}  # platform -> romaji title key -> {Japanese titles}
+    for system, plat in REDUMP_SYSTEMS.items():
+        serials, by_key[plat] = redump_ja(system)
+        for k, v in serials.items():
+            JA_BY_SERIAL.setdefault(k, v)
+    n_serial = n_title = n_wp = 0
+    for g in games:
+        if g.get("ja"):
+            continue
+        # original release first, then re-releases (whose serials can belong to another platform)
+        for e in sorted(g.get("ed", []), key=lambda e: bool(e.get("re"))):
+            ja = next((JA_BY_SERIAL[k] for s in re.split(r",\s*", e.get("s") or "")
+                       if (k := serial_key(s)) in JA_BY_SERIAL), None)
+            if ja:
+                g["ja"] = ja
+                n_serial += 1
+                break
+        else:
+            # no serial on Redump (digital, Korean or reprint serials): same romaji title, if unambiguous
+            index = by_key.get(g["p"], {})
+            for name in [g["t"], *(g.get("aka") or [])]:
+                found = {j for k in title_keys(name) for j in index.get(k, ())}
+                if len(found) == 1:
+                    g["ja"] = found.pop()
+                    n_title += 1
+                    break
+    # the IGDB game we matched, looked up on Wikidata
+    n_wd = 0
+    wd = wikidata_ja_by_igdb()
+    for g in games:
+        slug = (g.get("igdb") or "").rstrip("/").rsplit("/games/", 1)[-1]
+        if not g.get("ja") and g.get("igdb") and slug in wd:
+            g["ja"] = wd[slug]
+            n_wd += 1
+    # Vita/PS4/PS5 lists come from English Wikipedia: follow the article to its Japanese counterpart
+    arts = {}
+    for g in games:
+        link = g.get("link") or ""
+        if not g.get("ja") and link.startswith("https://en.wikipedia.org/wiki/"):
+            arts[id(g)] = urllib.parse.unquote(link.rsplit("/wiki/", 1)[1]).replace("_", " ")
+    found = wp_ja_titles(arts.values())
+    for g in games:
+        if id(g) not in arts or arts[id(g)] not in found:
+            continue
+        en, ja = found[arts[id(g)]]
+        # only when the English article is about this game itself, not its series, the original game or
+        # a section of a bigger article ("Hyperdimension Neptunia Re;Birth 2" links to "...Mk2")
+        mine = {k for n in [g["t"], *(g.get("aka") or [])] for k in title_keys(n)}
+        if "#" in ja or not (title_keys(en) & mine):
+            continue
+        ja = re.sub(r"\s*\([^)]*\)$", "", ja).strip()  # "(ゲーム)", "(2016年のゲーム)" disambiguators
+        if HAS_JA.search(ja):
+            g["ja"] = ja
+            n_wp += 1
+    left = sum(1 for g in games if not g.get("ja"))
+    print(f"Japanese titles: +{n_serial} by serial, +{n_title} by Redump title, +{n_wd} via Wikidata, "
+          f"+{n_wp} via Wikipedia; "
+          f"{left} games still without one", file=sys.stderr)
+    return games
+
+
 # ---------------------------------------------------------------- final cleanup
 JP_LAUNCH = {"PS1": "1994-12", "PS2": "2000-03", "PSP": "2004-12", "PS3": "2006-11",
              "Vita": "2011-12", "PS4": "2014-02", "PS5": "2020-11"}
@@ -960,7 +1119,7 @@ def main():
     build_psp(cat)
     build_ps3(cat)
     build_wikipedia(cat)
-    games = merge_rereleases(cleanup(enrich_with_igdb(cat.export())))
+    games = add_japanese_titles(merge_rereleases(cleanup(enrich_with_igdb(cat.export()))))
     order = {p: i for i, p in enumerate(["PS1", "PS2", "PSP", "PS3", "Vita", "PS4", "PS5"])}
     games.sort(key=lambda g: (order[g["p"]], g["t"].lower()))
     OUT.parent.mkdir(parents=True, exist_ok=True)

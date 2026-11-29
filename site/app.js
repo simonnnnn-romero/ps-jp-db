@@ -285,14 +285,15 @@
       ${re.length ? section("Original release", orig) + section(`Re-releases (${re.length})`, re) : orig.map(edRow).join("")}
       </tbody></table></div>` : "";
     const q = encodeURIComponent(`${g.t} ${NAMES[g.p]}`);
-    // Japanese shops: search by the Japanese title when there is one
-    const shopQ = (g.ja || g.t).trim();
+    // Japanese shops only find Japanese text: use the Japanese title, or the main
+    // title if it is itself in Japanese script; otherwise leave the shop links out
+    const shopQ = (g.ja || (/[぀-ヿ一-鿿ｦ-ﾟ]/.test(g.t) ? g.t : "")).trim();
     const links = [
       `<a class="yt-btn" href="${youtube(ytQuery(g))}" target="_blank" rel="noopener">${YT_ICON}YouTube</a>`,
       g.ja && `<a class="yt-btn" href="${youtube(g.ja + " " + NAMES[g.p])}" target="_blank" rel="noopener" lang="ja">${YT_ICON}YouTube (日本語)</a>`,
-      `<a class="shop-btn surugaya" href="https://www.suruga-ya.jp/search?category=2&search_word=${encodeURIComponent(shopQ)}&searchbox=1" target="_blank" rel="noopener" title="Search Suruga-ya for “${esc(shopQ)}”">Suruga-ya ↗</a>`,
+      shopQ && `<a class="shop-btn surugaya" href="https://www.suruga-ya.jp/search?category=2&search_word=${encodeURIComponent(shopQ)}&searchbox=1" target="_blank" rel="noopener" title="Search Suruga-ya for “${esc(shopQ)}”">Suruga-ya ↗</a>`,
       // Yahoo puts the query in the path, so a "/" in a title would break it
-      `<a class="shop-btn yahoo" href="https://auctions.yahoo.co.jp/search/search/${encodeURIComponent(shopQ.replace(/\//g, " "))}/25464?fixed=0&b=1&n=50&select=23&mode=3&dest_pref_code=13" target="_blank" rel="noopener" title="Search Yahoo! Auctions for “${esc(shopQ)}”">Yahoo! Auctions ↗</a>`,
+      shopQ && `<a class="shop-btn yahoo" href="https://auctions.yahoo.co.jp/search/search/${encodeURIComponent(shopQ.replace(/\//g, " "))}/25464?fixed=0&b=1&n=50&select=23&mode=3&dest_pref_code=13" target="_blank" rel="noopener" title="Search Yahoo! Auctions for “${esc(shopQ)}”">Yahoo! Auctions ↗</a>`,
       g.igdb && `<a href="${esc(g.igdb)}" target="_blank" rel="noopener">IGDB ↗</a>`,
       g.link && `<a href="${esc(g.link)}" target="_blank" rel="noopener">${g.link.includes("wikipedia") ? "Wikipedia article" : "GameTDB"} ↗</a>`,
       `<a href="https://en.wikipedia.org/w/index.php?search=${q}" target="_blank" rel="noopener">Wikipedia ↗</a>`,
