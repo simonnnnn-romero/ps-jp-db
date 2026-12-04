@@ -9,8 +9,47 @@
   const DEFAULT_PER = "30";
   const CHUNK = 120; // "All" mode renders progressively while scrolling
 
+  // The raw genre text comes from several sources ("Role-playing (RPG)", "Action RPG.", "Beat'em Up"…);
+  // each part of it is matched against these rules to get broad categories. Order matters: a game's
+  // first category is its main one (used for sorting), so the more specific genres come first.
+  const GENRE_RULES = [
+    ["Visual Novel", /visual novel|sound novel|interactive (fiction|comic|drama|movie)|\bfmv\b|laser disc|denpa/],
+    ["Dating & Otome", /dating|otome/],
+    ["RPG", /role|rpg|dungeon crawl|rogue|rouge|soulslike|souls-like|creature collection/],
+    ["Horror", /horror/],
+    ["Shooter", /shoot(?!ing)|^(gun|shooting)$|bullet hell|battle royale|artillery/],
+    ["Fighting", /fight|wrestling|boxing|martial|sumo|kendo/],
+    ["Platformer", /plat[af]/],
+    ["Strategy", /strateg|tactic|\btbs\b|\brts\b|\b4x\b|wargame|tower defense|turn-based|auto battler|battle arena|war simulation/],
+    ["Racing", /racing|driving|kart|drift|motocross|^ride$|off-road/],
+    ["Sports", /sport|baseball|soccer|football|golf|tennis|basketball|volleyball|(?<!table |air )hockey|\bski|snowboard|skat|bowling|fishing|surf|swim|rugby|olympic|dodgeball|ping pong|squash|climbing|jogging|fitness|bike|kajak/],
+    ["Tabletop & Gambling", /board|card|mahjong|shou?gi|\bigo\b|^go$|chess|reversi|backgammon|hanafuda|gambling|casino|pachinko|blackjack|tarot|billiard|^pool$|pinball|darts|table hockey|air hockey/],
+    ["Music & Rhythm", /music|rhythm|danc|karaoke|^sing$/],
+    ["Puzzle", /puzzle|breakout|block breaker|tetris|jigsaw|nonogram|maze|crossword|physics|escape room|hidden object/],
+    ["Quiz & Party", /quiz|trivia|party|mini.?games|social deduction|typing/],
+    ["Educational", /educat|edutainment|brain training|drawing|^art( game)?$/],
+    ["Simulation", /simula|\bsim\b|construct|building|breeding|raising|farm|city|management|god game|virtual pet|sandbox|beekeeping|dress-up|cooking|flight|vehicle/],
+    ["Action", /action|acton|avtion|hack|slash|beat ?'?em|brawler|stealth|sealth|metroidvania|run.(and|'n).gun|side-?scroller|arena|mech|survival(?!.*horror)|combat/],
+    ["Adventure", /advent|aventura|point.and.click|walking sim|exploration|mystery/],
+    ["Arcade", /arcade|acade/],
+    ["Indie", /indie|dōjin/],
+  ];
+  const GENRES = [...GENRE_RULES.map(r => r[0]), "Other"];
+  const NO_GENRE = "none";  // filter value for games with no genre info
+  function genreCats(raw) {
+    const cats = [];
+    for (const part of (raw || "").toLowerCase().split(/\s*[,\/;()]\s*|\s+&\s+/)) {
+      const t = part.replace(/\.$/, "").trim();
+      if (!t) continue;
+      const hit = GENRE_RULES.filter(([, re]) => re.test(t)).map(r => r[0]);
+      for (const c of hit.length ? hit : ["Other"]) if (!cats.includes(c)) cats.push(c);
+    }
+    return cats.length > 1 ? cats.filter(c => c !== "Other") : cats;  // "Other" only when nothing else fits
+  }
+
   const games = (window.PSJP_GAMES || []).map((g, i) => {
     g.i = i;
+    g.gc = genreCats(g.g);
     g.y = (g.d || "").slice(0, 4);
     g.rps = [...new Set((g.ed || []).filter(e => e.p && e.p !== g.p).map(e => e.p))];
     g.hay = [g.t, g.ja, ...(g.aka || []), g.pub, g.dev, g.g, ...(g.ed || []).flatMap(e => [e.s, e.t])]
@@ -51,14 +90,14 @@
   const BOOKMARK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3h11a1 1 0 0 1 1 1v17l-6.5-4.2L5.5 21V4a1 1 0 0 1 1-1z"/></svg>`;
 
   const $ = id => document.getElementById(id);
-  const el = { tabs: $("tabs"), q: $("q"), sort: $("sort"), year: $("year"), covers: $("covers"), demos: $("demos"),
+  const el = { tabs: $("tabs"), q: $("q"), sort: $("sort"), genre: $("genre"), year: $("year"), covers: $("covers"), demos: $("demos"),
     rr: $("rr"), per: $("per"), grid: $("grid"), count: $("count"), more: $("more"), dlg: $("detail"),
     body: $("detailBody"), pagers: [$("pagerTop"), $("pagerBottom")], listTools: $("listTools") };
 
   const mobile = window.matchMedia("(max-width: 760px)");
   const filtersBtn = $("filtersBtn"), filtersPanel = $("filters"), header = document.querySelector(".top");
 
-  const state = { p: "All", q: "", sort: "title", year: "", covers: false, demos: false, rr: false,
+  const state = { p: "All", q: "", sort: "title", genre: "", year: "", covers: false, demos: false, rr: false,
     per: DEFAULT_PER, page: 1 };
   let list = [], shown = 0;
 
@@ -80,6 +119,7 @@
     state.p = PLATFORMS.includes(h.get("p")) || h.get("p") === "list" ? h.get("p") : "All";
     state.q = h.get("q") || "";
     state.sort = h.get("sort") || "title";
+    state.genre = GENRES.includes(h.get("g")) || h.get("g") === NO_GENRE ? h.get("g") : "";
     state.year = h.get("y") || "";
     state.covers = h.get("covers") === "1";
     state.demos = h.get("demos") === "1";
@@ -92,6 +132,7 @@
     if (state.p !== "All") h.set("p", state.p);
     if (state.q) h.set("q", state.q);
     if (state.sort !== "title") h.set("sort", state.sort);
+    if (state.genre) h.set("g", state.genre);
     if (state.year) h.set("y", state.year);
     if (state.covers) h.set("covers", "1");
     if (state.demos) h.set("demos", "1");
@@ -102,13 +143,13 @@
     history.replaceState(null, "", s ? "#" + s : location.pathname + location.search);
   }
   function syncControls() {
-    el.q.value = state.q; el.sort.value = state.sort; el.year.value = state.year; el.per.value = state.per;
+    el.q.value = state.q; el.sort.value = state.sort; el.genre.value = state.genre; el.year.value = state.year; el.per.value = state.per;
     el.covers.checked = state.covers; el.demos.checked = state.demos; el.rr.checked = state.rr;
     for (const b of el.tabs.children) b.setAttribute("aria-pressed", String(b.dataset.p === state.p));
     updateFilterCount();
   }
   function updateFilterCount() {
-    const n = [state.sort !== "title", state.year, state.per !== DEFAULT_PER, state.covers, state.demos, state.rr].filter(Boolean).length;
+    const n = [state.sort !== "title", state.genre, state.year, state.per !== DEFAULT_PER, state.covers, state.demos, state.rr].filter(Boolean).length;
     $("filterCount").textContent = n ? String(n) : "";
   }
 
@@ -123,14 +164,18 @@
     if (!state.demos && g.demo) return false;
     if (state.covers && !g.img) return false;
     if (state.year && g.y !== state.year) return false;
+    if (state.genre && !(state.genre === NO_GENRE ? !g.gc.length : g.gc.includes(state.genre))) return false;
     return matchQ(g);
   }
+  const mainGenre = g => g.gc[0] || "￿";
   const cmpTitle = (a, b) => a.t.localeCompare(b.t, "en", { sensitivity: "base", numeric: true });
   const SORTS = {
     title: cmpTitle,
     old: (a, b) => (a.d || "9999").localeCompare(b.d || "9999") || cmpTitle(a, b),
     new: (a, b) => (b.d || "").localeCompare(a.d || "") || cmpTitle(a, b),
     pub: (a, b) => (a.pub || "￿").localeCompare(b.pub || "￿") || cmpTitle(a, b),
+    // main genre, then title; games with no genre last
+    genre: (a, b) => mainGenre(a).localeCompare(mainGenre(b)) || cmpTitle(a, b),
     added: (a, b) => (saved.get(b.k)?.a || 0) - (saved.get(a.k)?.a || 0) || cmpTitle(a, b),
   };
 
@@ -241,7 +286,7 @@
   }
   function cardsHTML(items) {
     return items.map(g => {
-      const sub = [fmtDate(g.d), g.pub].filter(Boolean).join(" · ");
+      const sub = [state.sort === "genre" && (g.gc.join(", ") || "No genre"), fmtDate(g.d), g.pub].filter(Boolean).join(" · ");
       const v = saved.get(g.k), tip = v ? "Remove from my list" : "Add to my list (games to try)";
       return `<div class="card${v?.done ? " tried" : ""}" data-i="${g.i}"><button class="card-open" data-i="${g.i}">${coverHTML(g)}<div class="meta"><div class="t" title="${esc(g.t)}">${esc(g.t)}</div>${g.ja ? `<div class="ja" lang="ja" title="${esc(g.ja)}">${esc(g.ja)}</div>` : ""}<div class="s">${esc(sub) || "&nbsp;"}</div></div></button>` +
         `<div class="card-acts"><a class="yt" href="${youtube(ytQuery(g))}" target="_blank" rel="noopener" title="Search YouTube for “${esc(ytQuery(g))}”">${YT_ICON}YouTube</a>` +
@@ -436,12 +481,18 @@
     if (!b) return;
     state.p = b.dataset.p; syncControls(); apply(); window.scrollTo({ top: 0 });
   };
+  const genreCount = Object.fromEntries(GENRES.map(c => [c, 0]));
+  for (const g of games) for (const c of g.gc) genreCount[c]++;
+  el.genre.insertAdjacentHTML("beforeend", GENRES.filter(c => genreCount[c]).sort((a, b) => (a === "Other") - (b === "Other") || a.localeCompare(b))
+    .map(c => `<option value="${c}">${esc(c)} (${genreCount[c].toLocaleString()})</option>`).join("") +
+    `<option value="${NO_GENRE}">No genre listed (${games.filter(g => !g.gc.length).length.toLocaleString()})</option>`);
   const years = [...new Set(games.map(g => g.y).filter(Boolean))].sort();
   el.year.insertAdjacentHTML("beforeend", years.map(y => `<option>${y}</option>`).join(""));
 
   let t;
   el.q.oninput = () => { clearTimeout(t); t = setTimeout(() => { state.q = el.q.value.trim(); apply(); }, 150); };
   el.sort.onchange = () => { state.sort = el.sort.value; apply(); };
+  el.genre.onchange = () => { state.genre = el.genre.value; apply(); };
   el.year.onchange = () => { state.year = el.year.value; apply(); };
   el.covers.onchange = () => { state.covers = el.covers.checked; apply(); };
   el.demos.onchange = () => { state.demos = el.demos.checked; apply(); };
